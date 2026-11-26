@@ -1,19 +1,47 @@
 name: Automatisation des tests DevSecOps
 on: push
+
 jobs:
   Dependances:
     runs-on: ubuntu-latest
     steps:
-      - name: Dependances
+      - name: Récupération du code
+        uses: actions/checkout@v4
+
+      - name: Scan des dépendances Python (Trivy)
         run: |
-          echo "ecrire ici le scrypt de contrôle des dépendances"
+          docker run --rm \
+            -v "$PWD":/src:ro \
+            --entrypoint sh \
+            aquasec/trivy:latest -c '
+              mkdir -p /scan &&
+              for f in /src/*requirements.txt; do
+                [ -f "$f" ] || continue
+                echo "=== Scan de $(basename "$f") ==="
+                cp "$f" /scan/requirements.txt
+                trivy fs --exit-code 1 --severity HIGH,CRITICAL /scan/requirements.txt
+              done
+            '
+
   Dockerfile:
     runs-on: ubuntu-latest
     needs: Dependances
     steps:
-      - name: Test Dockerfile
+      - name: Récupération du code
+        uses: actions/checkout@v4
+
+      - name: Build de l'image Docker
+        run: docker build -t imgvulne:1.1 .
+
+      - name: Scan de l'image Docker (Trivy)
         run: |
-          echo "ecrire ici le scrypt de contrôle du Dockerfile"
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:latest image \
+            --exit-code 1 \
+            --severity HIGH,CRITICAL \
+            imgvulne:1.1
+
   Deploy:
     runs-on: ubuntu-latest
     needs: Dockerfile
